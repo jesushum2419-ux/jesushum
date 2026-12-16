@@ -57,3 +57,7 @@ button.small { padding: 7px 12px; font-size: .82rem; }
 .acciones a, .acciones button { font-size: .82rem; padding: 7px 12px; border-radius: 8px; text-decoration: none; background: var(--acento); color: #04210f; font-weight: 600; border: 0; }
 .acciones button.sec { background: #1e293b; color: var(--texto); border: 1px solid var(--borde); }
 @media (max-width: 480px) { .codigo { font-size: 1.8rem; } #qr { width: 120px; height: 120px; } }
+
+header .fila { gap: 8px; }
+#avisoIos button { margin-left: 6px; }
+#bannerCompartidos { border-color: #14532d; }

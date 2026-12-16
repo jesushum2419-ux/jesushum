@@ -14,10 +14,18 @@
 <body>
   <header>
     <div class="logo"><span class="dot"></span>PasaFull</div>
-    <span id="estado" class="pill">Desconectado</span>
+    <div class="fila">
+      <button id="btnInstalar" class="small primary" hidden>Instalar app</button>
+      <span id="estado" class="pill">Desconectado</span>
+    </div>
   </header>
 
   <main>
+    <div id="avisoIos" class="card tip" hidden>
+      <b>Instálala en tu iPhone/iPad:</b> toca <b>Compartir</b> (el cuadro con flecha ⬆️) y luego <b>"Agregar a inicio"</b>.
+      <button id="cerrarIos" class="link small">Entendido</button>
+    </div>
+    <div id="bannerCompartidos" class="card tip" hidden></div>
     <section id="inicio" class="card">
       <h1>Calidad original, de un dispositivo a otro</h1>
       <p class="muted">Sin recompresión. Los archivos viajan directo entre tus equipos; el servidor solo ayuda a que se encuentren.</p>

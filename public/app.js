@@ -173,7 +173,7 @@ async function alSignal(from, data) {
 function configurarCanal(p, dc) {
   dc.binaryType = 'arraybuffer';
   dc.bufferedAmountLowThreshold = BUF_BAJO;
-  dc.onopen = () => { p.dc = dc; pintarPeers(); procesarCola(p); detectarTipo(p); };
+  dc.onopen = () => { p.dc = dc; pintarPeers(); procesarCola(p); detectarTipo(p); enviarCompartidos(); };
   dc.onclose = () => { if (peers.get(p.id) === p) quitarPeer(p.id); };
   dc.onmessage = e => recibir(p, e.data);
 }
@@ -423,6 +423,57 @@ async function guardarTodo() {
   }
 }
 
+// ---------- instalar como app ----------
+let promptInstalar = null;
+const esStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); promptInstalar = e; $('#btnInstalar').hidden = false;
+});
+window.addEventListener('appinstalled', () => { $('#btnInstalar').hidden = true; promptInstalar = null; });
+function configurarInstalar() {
+  $('#btnInstalar').onclick = async () => {
+    if (!promptInstalar) return;
+    promptInstalar.prompt();
+    try { await promptInstalar.userChoice; } catch {}
+    promptInstalar = null; $('#btnInstalar').hidden = true;
+  };
+  if (esIOS() && !esStandalone() && !store.get('pf-ios-ok')) $('#avisoIos').hidden = false;
+  $('#cerrarIos').onclick = () => { $('#avisoIos').hidden = true; store.set('pf-ios-ok', '1'); };
+}
+
+// ---------- "Compartir -> PasaFull" (Android) ----------
+let compartidos = [];
+async function cargarCompartidos() {
+  const n = Number(new URLSearchParams(location.search).get('compartido') || 0);
+  if (!n || !('caches' in window)) return;
+  try {
+    const cache = await caches.open('pasafull-compartidos');
+    for (const req of await cache.keys()) {
+      const r = await cache.match(req);
+      const blob = await r.blob();
+      const nombre = decodeURIComponent(r.headers.get('X-Nombre') || 'archivo');
+      compartidos.push(new File([blob], nombre, { type: blob.type, lastModified: Number(r.headers.get('X-Mod')) || Date.now() }));
+      await cache.delete(req);
+    }
+  } catch (e) { console.error(e); }
+  history.replaceState(null, '', '/');
+  mostrarBannerCompartidos();
+}
+function mostrarBannerCompartidos() {
+  const b = $('#bannerCompartidos');
+  if (!compartidos.length) { b.hidden = true; return; }
+  const total = compartidos.reduce((a, f) => a + f.size, 0);
+  const n = compartidos.length, pl = n > 1 ? 's' : '';
+  b.innerHTML = `<b>${n} archivo${pl} listo${pl} para enviar</b> (${tam(total)}). Crea una sala o únete a una: se enviarán solos en cuanto se conecte el otro dispositivo.`;
+  b.hidden = false;
+}
+function enviarCompartidos() {
+  if (!compartidos.length) return;
+  const lista = compartidos; compartidos = [];
+  encolar(lista);
+  mostrarBannerCompartidos();
+}
+
 // ---------- arranque ----------
 async function iniciar() {
   $('#nombre').value = store.get('pf-nombre') || dispositivo();
@@ -447,7 +498,10 @@ async function iniciar() {
     if (envios.size || [...peers.values()].some(p => p.rx)) { e.preventDefault(); e.returnValue = ''; }
   });
 
+  configurarInstalar();
   await cargarConfig();
+  await cargarCompartidos();
+  if (new URLSearchParams(location.search).get('accion') === 'crear') { history.replaceState(null, '', '/'); crearSala(); }
 
   if (!window.RTCPeerConnection) {
     mostrarError('Este navegador no soporta conexiones directas (WebRTC). Usa Chrome, Safari, Edge o Firefox actualizados.');
