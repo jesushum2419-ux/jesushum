@@ -62,7 +62,7 @@ header .fila { gap: 8px; }
 #avisoIos button { margin-left: 6px; }
 #bannerCompartidos { border-color: #14532d; }
 .fila-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.cancelar { padding: 4px 10px; font-size: .75rem; background: transparent; color: var(--error); border-color: #7f1d1d; flex-shrink: 0; }
+.cancelar { width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: .8rem; line-height: 1; background: transparent; color: var(--error); border-color: #7f1d1d; flex-shrink: 0; }
+.cancelar[data-borrar] { color: var(--muted); border-color: var(--borde); }
 .cancelar:hover { background: #7f1d1d33; border-color: var(--error); }
 .cancelado .barra div { background: var(--muted); }
-.acciones .meta { flex-basis: 100%; }

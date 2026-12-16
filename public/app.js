@@ -280,7 +280,18 @@ function cancelarEnvio(item, motivo = 'Cancelado') {
   else if (p.envioActual !== item) falloEnvio(item, motivo);
   // si es el envío en curso, enviarArchivo lo detiene en el próximo trozo
 }
-function ocultarCancelar(li) { const b = li.querySelector('.cancelar'); if (b) b.hidden = true; }
+// Al terminar (bien, mal o cancelado) la ✕ pasa a borrar la fila de la lista
+function ocultarCancelar(li) {
+  const b = li.querySelector('.cancelar'); if (!b || b.dataset.borrar) return;
+  b.dataset.borrar = '1'; b.title = 'Quitar de la lista'; b.setAttribute('aria-label', 'Quitar de la lista');
+  b.onclick = () => {
+    const ul = li.parentElement;
+    const r = recibidos.findIndex(x => x.li === li);
+    if (r >= 0) { try { URL.revokeObjectURL(recibidos[r].url); } catch {} recibidos.splice(r, 1); $('#btnGuardarTodo').hidden = recibidos.length < 2; }
+    li.remove();
+    if (ul && !ul.children.length) ul.innerHTML = '<li class="muted vacio">Nada todavía</li>';
+  };
+}
 
 function confirmado(id, bytes) {
   const item = envios.get(id); if (!item) return;
@@ -342,9 +353,10 @@ function terminarRecibo(rx, blob) {
   progreso(rx.el, blob.size, rx.tam, performance.now() - rx.t0);
   rx.el.classList.add(ok ? 'listo' : 'fallo');
   rx.el.querySelector('.estado-txt').textContent = ok ? '✓ Completo, calidad original' : '⚠ Incompleto';
+  ocultarCancelar(rx.el);
 
   const url = URL.createObjectURL(blob);
-  recibidos.push({ nombre: rx.nombre, url, blob });
+  recibidos.push({ nombre: rx.nombre, url, blob, li: rx.el });
   $('#btnGuardarTodo').hidden = recibidos.length < 2;
 
   if (!rx.tipo) rx.tipo = mimeDe(rx.nombre);
@@ -356,38 +368,19 @@ function terminarRecibo(rx, blob) {
     rx.el.appendChild(v);
   }
 
-  ocultarCancelar(rx.el);
   const acc = document.createElement('div'); acc.className = 'acciones';
-  const tipo = blob.type || mimeDe(rx.nombre);
-  let archivo = null;
-  try { archivo = new File([blob], rx.nombre, { type: tipo, lastModified: rx.mod || Date.now() }); } catch {}
-  const puedeCompartir = !!(archivo && navigator.canShare && navigator.canShare({ files: [archivo] }));
-  const compartir = async () => {
-    try { await navigator.share({ files: [archivo] }); }
-    catch (e) { if (e && e.name !== 'AbortError') abrirArchivo(url); }
-  };
+  const a = document.createElement('a'); a.href = url; a.download = rx.nombre; a.textContent = 'Guardar';
+  acc.appendChild(a);
 
-  if (esIOS()) {
-    // En iPhone/iPad Safari ignora las descargas cuando la app está instalada:
-    // se guarda con el menú Compartir del sistema -> "Guardar video"/"Guardar imagen".
-    const b = document.createElement('button');
-    b.textContent = tipo.startsWith('video/') ? 'Guardar video' : tipo.startsWith('image/') ? 'Guardar foto' : 'Guardar / Compartir';
-    b.onclick = puedeCompartir ? compartir : () => abrirArchivo(url);
-    acc.appendChild(b);
-    const ayuda = document.createElement('div'); ayuda.className = 'meta';
-    ayuda.textContent = tipo.startsWith('video/') || tipo.startsWith('image/')
-      ? 'Se abre el menú de iOS: elige "Guardar video" o "Guardar imagen" para que quede en Fotos.'
-      : 'Se abre el menú de iOS: elige "Guardar en Archivos".';
-    acc.appendChild(ayuda);
-  } else {
-    const a = document.createElement('a'); a.href = url; a.download = rx.nombre; a.textContent = 'Guardar';
-    acc.appendChild(a);
-    if (puedeCompartir) {
-      const b = document.createElement('button'); b.className = 'sec'; b.textContent = 'Compartir';
-      b.onclick = compartir;
+  // En celular: "Compartir" permite guardar en Fotos/Galería con el archivo original
+  try {
+    const archivo = new File([blob], rx.nombre, { type: blob.type, lastModified: rx.mod || Date.now() });
+    if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+      const b = document.createElement('button'); b.className = 'sec'; b.textContent = esIOS() ? 'Guardar en Fotos / Compartir' : 'Compartir';
+      b.onclick = () => navigator.share({ files: [archivo] }).catch(() => {});
       acc.appendChild(b);
     }
-  }
+  } catch {}
   rx.el.appendChild(acc);
 }
 function cancelarRecibo(p, rx) {
@@ -403,11 +396,6 @@ function falloRecibo(rx, motivo) {
   rx.el.querySelector('.estado-txt').textContent = '✕ ' + motivo;
 }
 
-function abrirArchivo(url) {
-  // Último recurso: abrir el archivo; en iOS se ve con el botón Compartir del visor
-  const w = window.open(url, '_blank');
-  if (!w) location.href = url;
-}
 function mimeDe(nombre) {
   const ext = (nombre.split('.').pop() || '').toLowerCase();
   return ({ mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
@@ -423,7 +411,7 @@ function fila(ul, nombre, tamano, quien) {
   li.innerHTML = `<div class="item-top"><span class="nombre-archivo">${esc(nombre)}</span><span class="meta">${tam(tamano)}</span></div>
     <div class="barra"><div></div></div>
     <div class="fila-meta"><div class="meta"><span class="estado-txt">En cola</span> · ${esc(quien)} <span class="vel"></span></div>
-    <button class="cancelar small">Cancelar</button></div>`;
+    <button class="cancelar" title="Cancelar" aria-label="Cancelar">✕</button></div>`;
   ul.prepend(li);
   return li;
 }
