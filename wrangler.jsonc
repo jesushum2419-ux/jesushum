@@ -3,10 +3,10 @@
   "name": "pasafull",
   "main": "worker.js",
   "compatibility_date": "2025-09-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/config", "/qr", "/compartir"] },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/config", "/qr", "/compartir", "/relevo"] },
   "durable_objects": {
-    "bindings": [{ "name": "SALAS", "class_name": "Salas" }]
+    "bindings": [{ "name": "SALAS", "class_name": "Salas" }, { "name": "RELEVO", "class_name": "Relevo" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Salas"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Salas"] }, { "tag": "v2", "new_sqlite_classes": ["Relevo"] }],
   "observability": { "enabled": true }
 }

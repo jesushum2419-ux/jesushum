@@ -40,6 +40,16 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === '/relevo') {
+      if (request.headers.get('Upgrade') !== 'websocket') return new Response('Se esperaba WebSocket', { status: 426 });
+      const sala = (url.searchParams.get('sala') || '').replace(/\D/g, '').slice(0, 6);
+      const yo = (url.searchParams.get('yo') || '').replace(/[^\w-]/g, '').slice(0, 40);
+      const otro = (url.searchParams.get('otro') || '').replace(/[^\w-]/g, '').slice(0, 40);
+      if (!sala || !yo || !otro || yo === otro) return new Response('Datos inválidos', { status: 400 });
+      const clave = sala + ':' + [yo, otro].sort().join(':');
+      return env.RELEVO.get(env.RELEVO.idFromName(clave)).fetch(request);
+    }
+
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Se esperaba WebSocket', { status: 426 });
       return env.SALAS.get(env.SALAS.idFromName('global')).fetch(request);
@@ -149,4 +159,31 @@ export class Salas extends DurableObject {
 
   async webSocketClose(ws) { await this.salir(ws); }
   async webSocketError(ws) { await this.salir(ws); }
+}
+
+// ---------- Relevo: pasa los datos entre dos dispositivos cuando no pueden conectarse directo ----------
+export class Relevo extends DurableObject {
+  async fetch(request) {
+    const yo = new URL(request.url).searchParams.get('yo').replace(/[^\w-]/g, '').slice(0, 40);
+    for (const viejo of this.ctx.getWebSockets(yo)) { try { viejo.close(1000, 'reemplazado'); } catch {} }
+    const { 0: cliente, 1: servidor } = new WebSocketPair();
+    this.ctx.acceptWebSocket(servidor, [yo]);
+    const todos = this.ctx.getWebSockets();
+    const tags = new Set(todos.map(w => this.ctx.getTags(w)[0]));
+    if (tags.size >= 2) for (const w of todos) { try { w.send('{"__relevo":"listo"}'); } catch {} }
+    return new Response(null, { status: 101, webSocket: cliente });
+  }
+  otro(ws) {
+    const mio = this.ctx.getTags(ws)[0];
+    return this.ctx.getWebSockets().find(w => this.ctx.getTags(w)[0] !== mio);
+  }
+  async webSocketMessage(ws, msg) {
+    const o = this.otro(ws);
+    if (o) { try { o.send(msg); } catch {} }
+  }
+  async webSocketClose(ws) {
+    const o = this.otro(ws);
+    if (o) { try { o.send('{"__relevo":"cerrado"}'); o.close(1000, 'fin'); } catch {} }
+  }
+  async webSocketError(ws) { return this.webSocketClose(ws); }
 }
