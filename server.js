@@ -120,7 +120,7 @@ function unir(ws, codigo, id, name) {
   name = String(name || 'Dispositivo').slice(0, 40);
   const previo = sala.get(id);
   if (!previo && sala.size >= MAX_POR_SALA) return enviar(ws, { type: 'error', msg: 'La sala está llena' });
-  if (previo && previo.ws !== ws) { previo.ws.reemplazado = true; previo.ws.terminate(); }
+  if (previo && previo.ws !== ws) { previo.ws.reemplazado = true; previo.ws.close(4000, 'reemplazado'); }
   if (ws.room && ws.room !== codigo) salir(ws);
 
   ws.room = codigo; ws.id = id;
