@@ -16,7 +16,11 @@ const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 
 let ws = null, sala = null, saliendo = false;
 let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }], lanUrls = [];
-const miId = store.get('pf-id') || rid(); store.set('pf-id', miId);
+// Un id por pestaña (sessionStorage): sobrevive a recargas, pero dos pestañas no se pisan
+const miId = (() => {
+  try { let v = sessionStorage.getItem('pf-id'); if (!v) { v = rid(); sessionStorage.setItem('pf-id', v); } return v; }
+  catch { return rid(); }
+})();
 const peers = new Map();   // id -> { id, name, pc, dc, cola, enviando, rx, pendientes }
 const envios = new Map();  // id de envío -> item
 const recibidos = [];      // { nombre, url, blob }
@@ -53,8 +57,9 @@ function conectar() {
     s.onopen = () => { ws = s; setEstado('Conectado', true); resolve(); };
     s.onerror = () => reject(new Error('No se pudo conectar al servidor'));
     s.onmessage = e => { try { alMensaje(JSON.parse(e.data)); } catch (err) { console.error(err); } };
-    s.onclose = () => {
+    s.onclose = (ev) => {
       if (ws === s) ws = null;
+      if (ev && ev.reason === 'reemplazado') { setEstado('Abierta en otra pestaña'); return; }
       if (sala && !saliendo) {
         setEstado('Reconectando…');
         setTimeout(() => conectar().then(() => enviarWS({ type: 'join', room: sala, id: miId, name: nombreLocal() })).catch(() => {}), 2000);
