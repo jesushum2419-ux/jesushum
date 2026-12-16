@@ -220,7 +220,8 @@ function encolar(files) {
   const lista = [...peers.values()].filter(p => p.dc && p.dc.readyState === 'open' && (destino === '*' || p.id === destino));
   if (!lista.length) { alert('Todavía no hay ningún dispositivo conectado en la sala.'); return; }
   for (const f of files) for (const p of lista) {
-    const item = { id: rid(), file: f, peer: p, el: filaEnvio(f, p) };
+    const item = { id: rid(), file: f, peer: p, el: filaEnvio(f, p), cancelado: false };
+    item.el.querySelector('.cancelar').onclick = () => cancelarEnvio(item);
     envios.set(item.id, item);
     p.cola.push(item);
   }
@@ -253,29 +254,46 @@ async function enviarArchivo(p, item) {
   while (off < file.size) {
     const bloque = await file.slice(off, off + LECTURA).arrayBuffer();
     for (let i = 0; i < bloque.byteLength; i += size) {
+      if (item.cancelado) { try { dc.send(JSON.stringify({ t: 'cancelar', id: item.id })); } catch {} throw new Error('Cancelado'); }
       if (dc.readyState !== 'open') throw new Error('Se cortó la conexión');
       if (dc.bufferedAmount > BUF_ALTO) await esperarBuffer(dc);
       if (dc.readyState !== 'open') throw new Error('Se cortó la conexión');
+      if (item.cancelado) continue;
       dc.send(bloque.slice(i, i + size));
     }
     off += bloque.byteLength;
     const ahora = performance.now();
     if (ahora - ultimo > 120 || off >= file.size) { ultimo = ahora; progreso(item.el, off, file.size, ahora - t0); }
   }
+  if (item.cancelado) { try { dc.send(JSON.stringify({ t: 'cancelar', id: item.id })); } catch {} throw new Error('Cancelado'); }
   dc.send(JSON.stringify({ t: 'fin', id: item.id }));
   item.el.querySelector('.estado-txt').textContent = 'Esperando confirmación…';
+  ocultarCancelar(item.el);
 }
+
+// Cancela un envío: si está en cola lo quita; si se está enviando, lo corta y avisa al otro lado
+function cancelarEnvio(item, motivo = 'Cancelado') {
+  if (item.cancelado || !envios.has(item.id)) return;
+  item.cancelado = true;
+  const p = item.peer, i = p.cola.indexOf(item);
+  if (i >= 0) { p.cola.splice(i, 1); falloEnvio(item, motivo); }
+  else if (p.envioActual !== item) falloEnvio(item, motivo);
+  // si es el envío en curso, enviarArchivo lo detiene en el próximo trozo
+}
+function ocultarCancelar(li) { const b = li.querySelector('.cancelar'); if (b) b.hidden = true; }
 
 function confirmado(id, bytes) {
   const item = envios.get(id); if (!item) return;
   const ok = bytes === item.file.size;
+  ocultarCancelar(item.el);
   item.el.classList.add(ok ? 'listo' : 'fallo');
   item.el.querySelector('.estado-txt').textContent = ok ? '✓ Recibido idéntico' : `⚠ Llegó con ${tam(bytes)}`;
   envios.delete(id);
 }
 function falloEnvio(item, motivo) {
   if (!item.el.isConnected) return;
-  item.el.classList.add('fallo');
+  ocultarCancelar(item.el);
+  item.el.classList.add(motivo === 'Cancelado' || motivo === 'Cancelado por el otro dispositivo' ? 'cancelado' : 'fallo');
   item.el.querySelector('.estado-txt').textContent = '✕ ' + motivo;
   envios.delete(item.id);
 }
@@ -285,12 +303,24 @@ function recibir(p, data) {
   if (typeof data === 'string') {
     let m; try { m = JSON.parse(data); } catch { return; }
     if (m.t === 'inicio') {
-      p.rx = { ...m, partes: [], blobs: [], acumulado: 0, rec: 0, t0: performance.now(), ultimo: 0, el: filaRecibo(m, p) };
+      if (p.rx && !p.rx.ignorar) falloRecibo(p.rx, 'Interrumpido');
+      const rx = { ...m, partes: [], blobs: [], acumulado: 0, rec: 0, t0: performance.now(), ultimo: 0, el: filaRecibo(m, p) };
+      rx.el.querySelector('.cancelar').onclick = () => cancelarRecibo(p, rx);
+      p.rx = rx;
+    } else if (m.t === 'cancelar') {
+      // el que envía lo canceló (o confirma que paró tras cancelarlo yo)
+      const rx = p.rx;
+      if (rx && rx.id === m.id) { if (!rx.ignorar) falloRecibo(rx, 'Cancelado por el otro dispositivo'); p.rx = null; }
+    } else if (m.t === 'cancelar-rx') {
+      // el que recibe pidió cancelar
+      const item = envios.get(m.id);
+      if (item) cancelarEnvio(item, 'Cancelado por el otro dispositivo');
     } else if (m.t === 'fin') {
       const rx = p.rx; if (!rx || rx.id !== m.id) return;
+      if (rx.ignorar) { p.rx = null; return; }
       p.rx = null;
       if (rx.partes.length) rx.blobs.push(new Blob(rx.partes));
-      const blob = new Blob(rx.blobs, { type: rx.tipo || 'application/octet-stream' });
+      const blob = new Blob(rx.blobs, { type: rx.tipo || mimeDe(rx.nombre) });
       rx.partes = rx.blobs = null;
       try { p.dc.send(JSON.stringify({ t: 'ok', id: rx.id, tam: blob.size })); } catch {}
       terminarRecibo(rx, blob);
@@ -299,7 +329,7 @@ function recibir(p, data) {
     }
     return;
   }
-  const rx = p.rx; if (!rx) return;
+  const rx = p.rx; if (!rx || rx.ignorar) return;
   rx.partes.push(data);
   rx.rec += data.byteLength; rx.acumulado += data.byteLength;
   if (rx.acumulado >= AGRUPAR) { rx.blobs.push(new Blob(rx.partes)); rx.partes = []; rx.acumulado = 0; }
@@ -317,6 +347,7 @@ function terminarRecibo(rx, blob) {
   recibidos.push({ nombre: rx.nombre, url, blob });
   $('#btnGuardarTodo').hidden = recibidos.length < 2;
 
+  if (!rx.tipo) rx.tipo = mimeDe(rx.nombre);
   if (rx.tipo.startsWith('image/')) {
     const img = document.createElement('img'); img.className = 'preview'; img.src = url; img.alt = rx.nombre;
     rx.el.appendChild(img);
@@ -325,24 +356,63 @@ function terminarRecibo(rx, blob) {
     rx.el.appendChild(v);
   }
 
+  ocultarCancelar(rx.el);
   const acc = document.createElement('div'); acc.className = 'acciones';
-  const a = document.createElement('a'); a.href = url; a.download = rx.nombre; a.textContent = 'Guardar';
-  acc.appendChild(a);
+  const tipo = blob.type || mimeDe(rx.nombre);
+  let archivo = null;
+  try { archivo = new File([blob], rx.nombre, { type: tipo, lastModified: rx.mod || Date.now() }); } catch {}
+  const puedeCompartir = !!(archivo && navigator.canShare && navigator.canShare({ files: [archivo] }));
+  const compartir = async () => {
+    try { await navigator.share({ files: [archivo] }); }
+    catch (e) { if (e && e.name !== 'AbortError') abrirArchivo(url); }
+  };
 
-  // En celular: "Compartir" permite guardar en Fotos/Galería con el archivo original
-  try {
-    const archivo = new File([blob], rx.nombre, { type: blob.type, lastModified: rx.mod || Date.now() });
-    if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
-      const b = document.createElement('button'); b.className = 'sec'; b.textContent = esIOS() ? 'Guardar en Fotos / Compartir' : 'Compartir';
-      b.onclick = () => navigator.share({ files: [archivo] }).catch(() => {});
+  if (esIOS()) {
+    // En iPhone/iPad Safari ignora las descargas cuando la app está instalada:
+    // se guarda con el menú Compartir del sistema -> "Guardar video"/"Guardar imagen".
+    const b = document.createElement('button');
+    b.textContent = tipo.startsWith('video/') ? 'Guardar video' : tipo.startsWith('image/') ? 'Guardar foto' : 'Guardar / Compartir';
+    b.onclick = puedeCompartir ? compartir : () => abrirArchivo(url);
+    acc.appendChild(b);
+    const ayuda = document.createElement('div'); ayuda.className = 'meta';
+    ayuda.textContent = tipo.startsWith('video/') || tipo.startsWith('image/')
+      ? 'Se abre el menú de iOS: elige "Guardar video" o "Guardar imagen" para que quede en Fotos.'
+      : 'Se abre el menú de iOS: elige "Guardar en Archivos".';
+    acc.appendChild(ayuda);
+  } else {
+    const a = document.createElement('a'); a.href = url; a.download = rx.nombre; a.textContent = 'Guardar';
+    acc.appendChild(a);
+    if (puedeCompartir) {
+      const b = document.createElement('button'); b.className = 'sec'; b.textContent = 'Compartir';
+      b.onclick = compartir;
       acc.appendChild(b);
     }
-  } catch {}
+  }
   rx.el.appendChild(acc);
 }
+function cancelarRecibo(p, rx) {
+  if (rx.ignorar || p.rx !== rx) return;
+  try { p.dc.send(JSON.stringify({ t: 'cancelar-rx', id: rx.id })); } catch {}
+  falloRecibo(rx, 'Cancelado');
+  // se descartan los trozos que ya venían en camino, hasta que el otro confirme
+  rx.ignorar = true; rx.partes = rx.blobs = null;
+}
 function falloRecibo(rx, motivo) {
-  rx.el.classList.add('fallo');
+  ocultarCancelar(rx.el);
+  rx.el.classList.add(/^Cancelado/.test(motivo) ? 'cancelado' : 'fallo');
   rx.el.querySelector('.estado-txt').textContent = '✕ ' + motivo;
+}
+
+function abrirArchivo(url) {
+  // Último recurso: abrir el archivo; en iOS se ve con el botón Compartir del visor
+  const w = window.open(url, '_blank');
+  if (!w) location.href = url;
+}
+function mimeDe(nombre) {
+  const ext = (nombre.split('.').pop() || '').toLowerCase();
+  return ({ mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', heif: 'image/heif', gif: 'image/gif', webp: 'image/webp',
+    pdf: 'application/pdf', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', zip: 'application/zip' })[ext] || 'application/octet-stream';
 }
 
 // ---------- interfaz ----------
@@ -352,7 +422,8 @@ function fila(ul, nombre, tamano, quien) {
   const li = document.createElement('li');
   li.innerHTML = `<div class="item-top"><span class="nombre-archivo">${esc(nombre)}</span><span class="meta">${tam(tamano)}</span></div>
     <div class="barra"><div></div></div>
-    <div class="meta"><span class="estado-txt">En cola</span> · ${esc(quien)} <span class="vel"></span></div>`;
+    <div class="fila-meta"><div class="meta"><span class="estado-txt">En cola</span> · ${esc(quien)} <span class="vel"></span></div>
+    <button class="cancelar small">Cancelar</button></div>`;
   ul.prepend(li);
   return li;
 }

@@ -1,5 +1,5 @@
 // Service worker de PasaFull: permite instalarla como app y recibir "Compartir -> PasaFull".
-const CACHE = 'pasafull-v2';
+const CACHE = 'pasafull-v3';
 const COMPARTIDOS = 'pasafull-compartidos';
 const SHELL = ['/', '/index.html', '/app.js', '/style.css', '/manifest.json', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png'];
 

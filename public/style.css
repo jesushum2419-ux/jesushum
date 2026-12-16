@@ -61,3 +61,8 @@ button.small { padding: 7px 12px; font-size: .82rem; }
 header .fila { gap: 8px; }
 #avisoIos button { margin-left: 6px; }
 #bannerCompartidos { border-color: #14532d; }
+.fila-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cancelar { padding: 4px 10px; font-size: .75rem; background: transparent; color: var(--error); border-color: #7f1d1d; flex-shrink: 0; }
+.cancelar:hover { background: #7f1d1d33; border-color: var(--error); }
+.cancelado .barra div { background: var(--muted); }
+.acciones .meta { flex-basis: 100%; }
