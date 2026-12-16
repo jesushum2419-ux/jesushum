@@ -3,7 +3,7 @@
   "name": "pasafull",
   "main": "worker.js",
   "compatibility_date": "2025-09-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/config", "/qr"] },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/config", "/qr", "/compartir"] },
   "durable_objects": {
     "bindings": [{ "name": "SALAS", "class_name": "Salas" }]
   },

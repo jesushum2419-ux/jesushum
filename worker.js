@@ -45,6 +45,9 @@ export default {
       return env.SALAS.get(env.SALAS.idFromName('global')).fetch(request);
     }
 
+    // Si "Compartir -> PasaFull" llega antes de que el service worker esté listo
+    if (url.pathname === '/compartir') return Response.redirect(new URL('/', url).toString(), 303);
+
     if (url.pathname === '/config') return json({ iceServers: await iceServers(env), lanUrls: [] });
 
     if (url.pathname === '/qr') {

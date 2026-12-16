@@ -16,7 +16,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
-  '.webmanifest': 'application/manifest+json',
+  '.webmanifest': 'application/manifest+json', '.json': 'application/json; charset=utf-8',
 };
 
 function ipsLan() {
@@ -77,6 +77,8 @@ const server = http.createServer(async (req, res) => {
       lanUrls: ipsLan().map(ip => `http://${ip}:${PORT}`),
     }));
   }
+
+  if (url.pathname === '/compartir') { res.writeHead(303, { Location: '/' }); return res.end(); }
 
   if (url.pathname === '/qr') {
     const d = (url.searchParams.get('d') || '').slice(0, 500);
