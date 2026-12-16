@@ -131,13 +131,14 @@ function crearPeer(id, name, iniciador) {
   const pc = new RTCPeerConnection({ iceServers });
   const p = { id, name, pc, dc: null, cola: [], enviando: false, rx: null, pendientes: [], tipo: '', lento: false };
   peers.set(id, p);
-  setTimeout(() => { if (peers.get(id) === p && !(p.dc && p.dc.readyState === 'open')) { p.lento = true; pintarPeers(); } }, 15000);
+  // Si en 12 s no hay conexión directa, se usa el relevo por el servidor
+  setTimeout(() => { if (peers.get(id) === p && !(p.dc && p.dc.readyState === 'open')) activarRelevo(p, true); }, 12000);
 
   pc.onicecandidate = e => { if (e.candidate) enviarWS({ type: 'signal', to: id, data: { candidate: e.candidate } }); };
   pc.onconnectionstatechange = () => {
     pintarPeers();
     if (pc.connectionState === 'failed') {
-      marcarPeerFallido(p, 'No se pudo conectar directo (puede requerir servidor TURN)');
+      if (!(p.dc && p.dc.readyState === 'open')) activarRelevo(p, true);
     }
   };
 
@@ -156,6 +157,7 @@ function crearPeer(id, name, iniciador) {
 async function alSignal(from, data) {
   let p = peers.get(from);
   if (!p) p = crearPeer(from, 'Dispositivo', false);
+  if (data.relevo) { activarRelevo(p, false); return; }
   const pc = p.pc;
   if (data.sdp) {
     await pc.setRemoteDescription(data.sdp);
@@ -206,10 +208,60 @@ function quitarPeer(id) {
   if (p.envioActual) falloEnvio(p.envioActual, 'El dispositivo se desconectó');
   if (p.rx) falloRecibo(p.rx, 'Se cortó la conexión');
   try { p.pc.close(); } catch {}
+  if (p.relevo) { try { p.relevo.close(); } catch {} }
+  pintarPeers();
+}
+
+// ---------- relevo por el servidor (cuando la red bloquea la conexión directa) ----------
+// Imita la interfaz del RTCDataChannel para que el resto del código no cambie.
+class CanalRelevo extends EventTarget {
+  constructor(url) {
+    super();
+    this.readyState = 'connecting'; this.bufferedAmountLowThreshold = BUF_BAJO;
+    this.onopen = this.onclose = this.onmessage = null;
+    this.ws = new WebSocket(url); this.ws.binaryType = 'arraybuffer';
+    this.ws.onmessage = e => {
+      if (typeof e.data === 'string' && e.data.startsWith('{"__relevo"')) {
+        const m = JSON.parse(e.data).__relevo;
+        if (m === 'listo' && this.readyState !== 'open') { this.readyState = 'open'; this.onopen && this.onopen(); }
+        if (m === 'cerrado') this.close();
+        return;
+      }
+      this.onmessage && this.onmessage({ data: e.data });
+    };
+    this.ws.onclose = () => this.close();
+    this.timer = setInterval(() => {
+      if (this.readyState === 'open' && this.ws.bufferedAmount <= this.bufferedAmountLowThreshold) this.dispatchEvent(new Event('bufferedamountlow'));
+    }, 40);
+  }
+  get bufferedAmount() { return this.ws.bufferedAmount; }
+  send(d) { this.ws.send(d); }
+  close() {
+    if (this.readyState === 'closed') return;
+    this.readyState = 'closed'; clearInterval(this.timer);
+    try { this.ws.close(); } catch {}
+    this.dispatchEvent(new Event('close')); this.onclose && this.onclose();
+  }
+}
+
+function activarRelevo(p, avisar) {
+  if (p.relevo || peers.get(p.id) !== p || (p.dc && p.dc.readyState === 'open')) return;
+  if (avisar) enviarWS({ type: 'signal', to: p.id, data: { relevo: true } });
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const q = new URLSearchParams({ sala, yo: miId, otro: p.id });
+  const canal = new CanalRelevo(`${proto}://${location.host}/relevo?${q}`);
+  p.relevo = canal; p.tipo = 'relevo';
+  canal.onopen = () => {
+    if (p.dc && p.dc.readyState === 'open') return;
+    p.dc = canal; pintarPeers(); procesarCola(p); enviarCompartidos();
+  };
+  canal.onclose = () => { if (peers.get(p.id) === p && p.dc === canal) quitarPeer(p.id); };
+  canal.onmessage = e => recibir(p, e.data);
   pintarPeers();
 }
 
 function tamChunk(p) {
+  if (p.dc instanceof CanalRelevo) return 256 * 1024; // menos mensajes por el relevo
   const max = p.pc.sctp && p.pc.sctp.maxMessageSize;
   return max && isFinite(max) ? Math.min(CHUNK, max) : CHUNK;
 }
@@ -433,8 +485,8 @@ function pintarPeers() {
     const st = p.pc.connectionState;
     if (abierto) conectados++;
     const txt = abierto
-      ? (p.tipo === 'relevo' ? 'Conectado (por relevo seguro)' : p.tipo === 'misma red' ? 'Conectado directo · misma red' : 'Conectado directo')
-      : st === 'failed' ? 'No se pudo conectar: revisa la red' : p.lento ? 'Conectando… (está tardando)' : 'Conectando…';
+      ? (p.dc instanceof CanalRelevo ? 'Conectado por relevo' : p.tipo === 'misma red' ? 'Conectado directo · misma red' : 'Conectado directo')
+      : p.relevo ? 'Conectando por relevo…' : 'Conectando…';
     const li = document.createElement('li');
     li.innerHTML = `<span>${esc(p.name)}</span><span class="estado-peer ${abierto ? 'ok' : ''}">${txt}</span>`;
     ul.appendChild(li);
