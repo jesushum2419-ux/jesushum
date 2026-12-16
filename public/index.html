@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PasaFull — fotos y videos en calidad original</title>
+  <meta name="description" content="Pasa fotos y videos entre tus dispositivos en calidad original, directo y sin comprimir.">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="logo"><span class="dot"></span>PasaFull</div>
+    <span id="estado" class="pill">Desconectado</span>
+  </header>
+
+  <main>
+    <section id="inicio" class="card">
+      <h1>Calidad original, de un dispositivo a otro</h1>
+      <p class="muted">Sin recompresión. Los archivos viajan directo entre tus equipos; el servidor solo ayuda a que se encuentren.</p>
+
+      <label class="campo">Nombre de este dispositivo
+        <input id="nombre" maxlength="40" autocomplete="off">
+      </label>
+
+      <button id="btnCrear" class="primary grande">Crear sala</button>
+      <div class="separador"><span>o únete a una</span></div>
+      <div class="fila">
+        <input id="codigo" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="Código de 6 dígitos" autocomplete="off">
+        <button id="btnUnir">Unirme</button>
+      </div>
+      <p id="error" class="error"></p>
+    </section>
+
+    <section id="sala" class="hidden">
+      <div class="card sala-head">
+        <div>
+          <div class="muted small">Código de sala</div>
+          <div id="codigoSala" class="codigo">------</div>
+          <p class="muted small">Escanea el QR o escribe el código en el otro dispositivo.</p>
+          <button id="btnCopiar" class="link small">Copiar enlace</button>
+        </div>
+        <img id="qr" alt="Código QR de la sala" width="150" height="150">
+      </div>
+
+      <div class="card">
+        <h2>Dispositivos</h2>
+        <ul id="peers" class="peers"><li class="muted">Esperando a otro dispositivo…</li></ul>
+      </div>
+
+      <div class="card">
+        <label id="dropzone" class="dropzone" for="archivos">
+          <input type="file" id="archivos" multiple hidden>
+          <strong>Elegir fotos, videos o archivos</strong>
+          <span class="muted small">o arrástralos aquí</span>
+        </label>
+        <div class="fila destino">
+          <span class="muted small">Enviar a</span>
+          <select id="destino"></select>
+        </div>
+        <p class="tip small" id="tipIos" hidden>
+          iPhone/iPad: para garantizar el original, guarda el video en <b>Archivos</b> y elígelo desde <b>Explorar</b>.
+          Si lo eliges desde Fotos, toca <b>Opciones</b> y marca el tamaño/formato original.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2>Enviando</h2>
+        <ul id="enviados" class="lista"><li class="muted vacio">Nada todavía</li></ul>
+      </div>
+
+      <div class="card">
+        <div class="fila entre">
+          <h2>Recibidos</h2>
+          <button id="btnGuardarTodo" class="small" hidden>Guardar todo</button>
+        </div>
+        <ul id="recibidos" class="lista"><li class="muted vacio">Nada todavía</li></ul>
+      </div>
+
+      <button id="btnSalir" class="ghost">Salir de la sala</button>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
