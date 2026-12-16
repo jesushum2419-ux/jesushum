@@ -32,26 +32,28 @@ Así se conectan los dispositivos:
 
 Cada dispositivo muestra si está *"Conectado directo"* o *"Conectado (por relevo seguro)"*.
 
-### Paso 1: publicar el servidor en Render (gratis)
+### Paso 1: publicarla en Cloudflare Workers (gratis, sin tarjeta)
 
-1. Sube esta carpeta a un repositorio de GitHub. Puede ser privado.
-2. En render.com: **New → Blueprint**, y elige el repo. Usa `render.yaml` y lo configura todo solo.
-3. Te da una URL `https://pasafull-xxxx.onrender.com`. Es la que abres en todos tus dispositivos. Opcionalmente puedes apuntar un subdominio tuyo, como `pasar.tudominio.com`.
+El repo trae `worker.js` + `wrangler.jsonc`, la versión para Cloudflare. Hace lo mismo que `server.js`, pero las salas viven en un Durable Object.
 
-> En el plan gratis, Render "duerme" el servidor tras 15 minutos sin uso, y la primera vez que lo abres tarda cerca de un minuto en despertar. Mientras estás en una sala, la app lo mantiene despierto. Si lo quieres siempre instantáneo, el plan de pago más barato de Render no se duerme.
->
-> El hosting web/cloud de Hostinger **no** sirve: no acepta conexiones WebSocket entrantes. Un VPS sí sirve.
+1. En dash.cloudflare.com: **Workers & Pages → Create → Import a repository**, y elige este repo de GitHub.
+2. Deploy command: `npx wrangler deploy`, que es el valor por defecto. Guarda y despliega.
+3. Te da una URL `https://pasafull.TU-SUBDOMINIO.workers.dev`. Es la que abres en todos tus dispositivos. Cada vez que hagas push a `main`, se vuelve a desplegar solo.
+
+Todo entra en el plan gratis de Workers: no se duerme y no pide tarjeta.
+
+> `server.js` sigue sirviendo para correrla en tu PC (`npm start`) o en un VPS.
 
 ### Paso 2: activar el relevo de Cloudflare (gratis hasta 1.000 GB/mes)
 
-1. Entra a dash.cloudflare.com → **Realtime → TURN Server** y crea una **TURN key**.
-2. Copia el **Key ID** y el **API Token** de esa key.
-3. En Render → tu servicio → **Environment**, agrega:
+1. En dash.cloudflare.com → **Realtime → TURN Server**, crea una **TURN key**.
+2. Copia el **Key ID** y el **API Token**.
+3. En **Workers & Pages → pasafull → Settings → Variables and Secrets**, agrega dos de tipo *Secret*:
    - `CF_TURN_KEY_ID` = el Key ID
    - `CF_TURN_API_TOKEN` = el API Token
-4. Guarda. Render reinicia solo.
+4. Guarda (Deploy).
 
-El servidor pide credenciales temporales a Cloudflare y las renueva cada 12 horas. Las claves nunca llegan al navegador.
+El Worker pide credenciales temporales y las renueva cada 12 horas. Las claves nunca llegan al navegador.
 
 ### Alternativa: TURN propio
 
@@ -73,7 +75,9 @@ TURN_PASS=clave
 ## Estructura
 
 ```
-server.js          Señalización (WebSocket), QR y archivos estáticos
+server.js          Servidor Node (para PC o VPS)
+worker.js          Versión para Cloudflare Workers (la publicada)
+wrangler.jsonc     Configuración de Cloudflare
 public/index.html  Interfaz
 public/app.js      WebRTC: salas, envío por trozos con control de flujo y recepción
 public/style.css   Estilos (responsive)

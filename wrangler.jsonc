@@ -1,0 +1,12 @@
+{
+  // PasaFull en Cloudflare Workers (plan gratis)
+  "name": "pasafull",
+  "main": "worker.js",
+  "compatibility_date": "2025-09-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/config", "/qr"] },
+  "durable_objects": {
+    "bindings": [{ "name": "SALAS", "class_name": "Salas" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Salas"] }],
+  "observability": { "enabled": true }
+}
